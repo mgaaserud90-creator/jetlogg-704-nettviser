@@ -130,6 +130,9 @@ def main(argv=None) -> int:
         ut.write(hode_linje)
         dager_naa = []
 
+    def _antall_json() -> int:
+        return len(list(json_dir.glob("*.json")))
+
     def lukk_bit():
         nonlocal ut
         if ut is None or not dager_naa:
@@ -140,8 +143,19 @@ def main(argv=None) -> int:
         print("\n=== bit %d: %s .. %s  (%d dogn) ==="
               % (bit_nr, dager_naa[0], dager_naa[-1], len(dager_naa)))
         _bit_til_zip(sti_bit, bit_zip)
+        for_ = _antall_json()
         rc = _dekod(bit_zip, json_dir)
-        biter.append((bit_nr, dager_naa[0], dager_naa[-1], len(dager_naa), rc))
+        # En bit UTEN hendelser er ikke en feil: eksporten har 86 400 rader per
+        # dogn uansett, men PEL_NR er tom naar riggen ikke jobber (helg,
+        # helligdag, stans). Dekoderen sier da fra med rc=1 og «NULL
+        # hendelser». Skrev den ingen nye json-filer, hopper vi over biten og
+        # publiserer resten - ellers ville en enkelt friperiode stoppet hele
+        # importen.
+        tom = rc != 0 and _antall_json() == for_
+        if tom:
+            print("   (ingen arbeid i denne biten - hopper over, ikke en feil)")
+        biter.append((bit_nr, dager_naa[0], dager_naa[-1], len(dager_naa),
+                      0 if tom else rc))
         sti_bit.unlink(missing_ok=True)
         bit_zip.unlink(missing_ok=True)
 
