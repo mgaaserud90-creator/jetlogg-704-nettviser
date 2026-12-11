@@ -138,4 +138,35 @@ Fire regler til gjelder i dekodingen:
   5 cm igjen oppover etter kuttingen, lages ingen hendelse – da var det ingen
   jetting, bare en logget økt.
 
+## Vakter mot umulige data
+
+Dybdekanalen er ikke en jevn måling. Den står stille lenge, hopper så
+**80–100 cm på ett–to sekunder**, og går tilbake. Målt over hele datasettet har
+406 av 477 hendelser slike hopp (største 133,7 cm), så det er ikke enkelthendelser
+– det er slik loggen oppfører seg. Et stigningstall regnet tvers over et slikt
+hopp er meningsløst: K27 23.09.2026 fikk 12 «seksjoner» med −88 til +92 cm/min,
+mens rådataen viser at stanga sto og spant på stedet (5 cm på 15 minutter).
+
+Tre vakter gjelder fra 11.12.2026 og er slått på som standard for alle nye
+importer. De rører ikke data som allerede ligger i `data/`.
+
+| Vakt | Standard | Hva den gjør |
+|---|---|---|
+| `--hopp-cm` | `15` | Dybde som hopper mer enn dette mellom to prøver (1 Hz) er et sprang i målingen, ikke bevegelse. **Fasene kuttes der**, så ingen `cm_min`, `r2` eller lengde regnes tvers over spranget. Hendelsen består – det er bare fasene som deles. `0` slår den av. |
+| `--pilot-min-fremdrift` | `20` | En pilotboring som flytter strengen mindre enn dette er spinning, ikke boring, og publiseres ikke. `0` slår den av. |
+| `--grout-andel`, `--grout-bar`, `--grout-flow`, `--grout-min-cm` | `0.10`, `5`, `5`, `20` | Prejet og grouting må ha grouttrykk ≥ 5 bar **eller** groutflow ≥ 5 l/min i minst 10 % av vinduet, **og** ha flyttet seg minst 20 cm oppover regnet over fasene (ikke over endepunktene). Ellers er det slangetrekk, spyling eller sprang – ikke jetting. |
+
+Effekten er målt på `plant1_pro_20261210.zip` (5 døgn, 19 peler): **56 → 54
+hendelser** – K27 24.09 «grouting» (33,9 → −71,4 cm i endepunktene, men fasene
+nullet hverandre ut: netto 0 cm) og K77 28.09 «prejet» (8,7 cm nedover) faller
+bort. Resten er uendret, bortsett fra at noen jetting-lengder blir litt mindre
+fordi sprang ikke lenger telles som bevegelse (K83 grouting 202,5 → 172,6 cm).
+Kjøretiden er den samme.
+
+**Kjent begrensning:** lengden på en pilotboring regnes fortsatt fra endepunktene
+(se regelen over), så K27 23.09.2026 står igjen med 109,6 cm selv om rådataen
+ikke har mer enn 5 cm ekte bevegelse. Å skille «flere peler under samme nummer»
+fra «ett langt strekk» kan ikke gjøres sikkert fra dybdekanalen alene – det må
+rettes i `pel_overstyring.json` når man kjenner tidsstemplene.
+
 

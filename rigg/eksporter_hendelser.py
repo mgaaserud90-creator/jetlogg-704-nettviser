@@ -137,8 +137,61 @@ def _tall(verdi, desimaler: int = 1) -> float | None:
     return round(f, desimaler)
 
 
+# -- vakter mot fysisk umulige data -----------------------------------------
+# Riggen logger én prøve per sekund. Da kan ikke dybden flytte seg mer enn
+# noen få centimeter mellom to prøver. Hopper den 80-100 cm på ett sekund, er
+# det ikke bevegelse, men et sprang i målingen: referansen blir nullstilt,
+# eller riggen har gått videre til neste pel mens pelenummeret sto igjen.
+#
+# Et slikt sprang skal DELE hendelsen, ikke bli en «seksjon» med regnet
+# stigningstall. K27 23.09.2026 fikk 12 falske seksjoner og -88 til +92 cm/min
+# nettopp av å bli regnet tvers over sprangene, mens rådataen viser at stanga
+# sto og spant på stedet (5 cm på 15 min).
+HOPP_CM_STANDARD = 15.0
+PILOT_MIN_FREMDRIFT_CM = 20.0
+GROUT_BAR_STANDARD = 5.0
+GROUT_FLOW_STANDARD = 5.0
+GROUT_ANDEL_STANDARD = 0.10
+GROUT_MIN_CM_STANDARD = 20.0
+
+
+def hopp_indekser(dybde, grense: float = HOPP_CM_STANDARD) -> list[int]:
+    """Radindeksene der dybden hopper mer enn ``grense`` cm fra prøven foran.
+
+    ``grense`` på 0 (eller mindre) slår vakten av og gir en tom liste.
+    """
+    d = np.asarray(dybde, dtype=float)
+    if d.size < 2 or not (grense and grense > 0):
+        return []
+    steg = np.abs(np.diff(d))
+    steg = np.nan_to_num(steg, nan=0.0, posinf=np.inf, neginf=np.inf)
+    return [int(i) + 1 for i in np.flatnonzero(steg > grense)]
+
+
+def grout_andel(bit: pd.DataFrame, bar: float, flow: float) -> float | None:
+    """Andelen prøver i ``bit`` der grouttrykk eller groutflow er over grensen.
+
+    Er ingen av kanalene i filen (eldre eksport), er svaret ``None`` - da skal
+    vakten ikke brukes i det hele tatt.
+    """
+    if len(bit) == 0:
+        return None
+    finnes = False
+    ok = np.zeros(len(bit), dtype=bool)
+    for navn, grense in (("grouttrykk", bar), ("groutflow", flow)):
+        if navn not in bit.columns:
+            continue
+        finnes = True
+        v = pd.to_numeric(bit[navn], errors="coerce").to_numpy(dtype=float)
+        ok |= np.nan_to_num(v, nan=0.0) >= grense
+    if not finnes:
+        return None
+    return float(ok.mean())
+
+
 def seksjoner(df: pd.DataFrame, vindu: tuple[int, int],
-              ferdige: list[tuple[int, int]], args: argparse.Namespace
+              ferdige: list[tuple[int, int]], args: argparse.Namespace,
+              barrierer: list[int] | None = None
               ) -> list[dict]:
     """Fasene inne i hendelsen, med stigningstall, R2 og merknad."""
     i0, i1 = vindu
@@ -154,6 +207,25 @@ def seksjoner(df: pd.DataFrame, vindu: tuple[int, int],
             segmenter.append((int(treff[0]), int(treff[-1])))
     if not segmenter:
         return []
+    # Hopp-vakt: en fase skal aldri regnes tvers over et sprang i dybden.
+    # Et sprang paa 80-100 cm paa ett sekund er ikke bevegelse, og et
+    # stigningstall regnet over det blir meningsloest (K27 23.09.2026 fikk
+    # -88 til +92 cm/min av nettopp det). Fasene blir derfor kuttet der.
+    if barrierer:
+        rel = [b - i0 for b in barrierer if i0 < b <= i1]
+        if rel:
+            delt: list[tuple[int, int]] = []
+            for s0, s1 in segmenter:
+                start = s0
+                for b in rel:
+                    if b <= start or b > s1:
+                        continue
+                    if b - start > 1:
+                        delt.append((start, b - 1))
+                    start = b
+                if s1 - start > 1:
+                    delt.append((start, s1))
+            segmenter = delt
     bit = df.iloc[i0:i1 + 1].reset_index(drop=True)
     # Pausene klippes inn i fasene - den SAMME regelen som plottet bruker.
     # Da inneholder ingen fase som teller med staa-tid, og hver bevegelse
@@ -268,6 +340,9 @@ def finn(df: pd.DataFrame, args: argparse.Namespace) -> list[dict]:
     # samme blir med i serien, saa den frittstaaende viseren tegner noyaktig
     # det PNG-en tegner.
     kanaler = rap.finn_kanaler(df)
+    # Hoppene regnes ut én gang for hele fila - de brukes til aa dele vinduer.
+    barrierer = hopp_indekser(df["dybde"].to_numpy(dtype=float), args.hopp_cm)
+    droppet = {"fremdrift": 0, "grout": 0}
     ut: list[dict] = []
 
     for pel in pelene:
@@ -376,17 +451,21 @@ def finn(df: pd.DataFrame, args: argparse.Namespace) -> list[dict]:
                     errors="coerce").fillna(1.0)
                 if not (logg_av > 0).any():
                     continue
-            rader = seksjoner(df, (i0, i1), ferdige, args)
+            # Grout-vakt: prejet og grouting skal ha trykk eller flow. Står
+            # begge på null gjennom hele vinduet, er det ikke jetting - det er
+            # slangetrekk, spyling eller en pel riggen bare sto i.
+            if (hendelse["modus"] in ("PREJETTING", "GROUTING")
+                    and args.grout_andel > 0):
+                andel = grout_andel(df.iloc[i0:i1 + 1],
+                                    args.grout_bar, args.grout_flow)
+                if andel is not None and andel < args.grout_andel:
+                    droppet["grout"] += 1
+                    continue
+            rader = seksjoner(df, (i0, i1), ferdige, args, barrierer)
             if not rader:
                 continue
             dybde_fra = float(rader[0]["dybde_fra_cm"])
             dybde_til = float(rader[-1]["dybde_til_cm"])
-            # Etter trimmingen skal et opptrekk faktisk ha flyttet seg oppover.
-            # Gjor det ikke det, er det ingen jetting aa rapportere - logget
-            # okt eller ikke.
-            if (hendelse["modus"] in ("PREJETTING", "GROUTING")
-                    and dybde_fra - dybde_til < 5.0):
-                continue
             # Etter trimmingen skal et opptrekk faktisk ha flyttet seg oppover.
             # Gjor det ikke det, er det ingen jetting aa rapportere - logget
             # okt eller ikke.
@@ -429,6 +508,23 @@ def finn(df: pd.DataFrame, args: argparse.Namespace) -> list[dict]:
                 lengde = abs(dybde_til - dybde_fra)
                 snitt = (round(lengde / sek * 60.0, 2) if sek > 0 else None)
                 utelatt_pst = 0.0
+                # Fremdrifts-vakt: en pilotboring som nesten ikke flytter
+                # strengen er spinning, ikke boring (K29 21.09: 37 cm paa
+                # 1 t 42 min, K78 29.09: 32 cm - begge er ekte, men K27
+                # 23.09 spinner paa stedet uten aa komme nedover).
+                if (args.pilot_min_fremdrift > 0
+                        and lengde < args.pilot_min_fremdrift):
+                    droppet["fremdrift"] += 1
+                    continue
+            # Jetting-vakt: naar fasene er kuttet ved sprangene i dybden, maa
+            # det fortsatt vaere et opptrekk igjen - regnet over fasene, ikke
+            # over endepunktene. K27 24.09.2026 gikk 33,9 -> -71,4 cm i
+            # endepunktene, men fasene nullet hverandre ut: netto 0 cm. Det er
+            # ikke grouting, det er sprang i maalingen.
+            if (hendelse["modus"] in ("PREJETTING", "GROUTING")
+                    and lengde < args.grout_min_cm):
+                droppet["grout"] += 1
+                continue
             # -- kurvene for hendelsesvinduet, prove for prove -------------
             bit = df.iloc[i0:i1 + 1]
             tider = bit["Tid"]
@@ -506,6 +602,10 @@ def finn(df: pd.DataFrame, args: argparse.Namespace) -> list[dict]:
             })
 
     ut.sort(key=lambda h: (h["pel"], h["start"]))
+    if droppet["fremdrift"] or droppet["grout"]:
+        print("  vakter: %d pilotboring(er) uten fremdrift og %d "
+              "jetting-oekt(er) uten grouttrykk/-flow holdt utenfor"
+              % (droppet["fremdrift"], droppet["grout"]))
     return ut
 
 
@@ -548,6 +648,36 @@ def main(argv: list[str] | None = None) -> int:
                         help="faser under denne tilpasningen holdes utenfor "
                              "lengde og snittfart, selv om de ellers ikke er "
                              "merket (0.9)")
+    parser.add_argument("--hopp-cm", type=float, default=HOPP_CM_STANDARD,
+                        metavar="CM",
+                        help="dybde som hopper mer enn dette mellom to proever "
+                             "(1 Hz) er et sprang i maalingen, ikke bevegelse: "
+                             "vinduet blir delt der (%.0f). 0 slaar vakten av"
+                             % HOPP_CM_STANDARD)
+    parser.add_argument("--pilot-min-fremdrift", type=float,
+                        default=PILOT_MIN_FREMDRIFT_CM, metavar="CM",
+                        help="en pilotboring som flytter strengen mindre enn "
+                             "dette er spinning, ikke boring - den holdes "
+                             "utenfor (%.0f). 0 slaar vakten av"
+                             % PILOT_MIN_FREMDRIFT_CM)
+    parser.add_argument("--grout-bar", type=float, default=GROUT_BAR_STANDARD,
+                        metavar="BAR",
+                        help="grouttrykk over dette teller som jetting (%.0f)"
+                             % GROUT_BAR_STANDARD)
+    parser.add_argument("--grout-flow", type=float, default=GROUT_FLOW_STANDARD,
+                        metavar="LMIN",
+                        help="groutflow over dette teller som jetting (%.0f)"
+                             % GROUT_FLOW_STANDARD)
+    parser.add_argument("--grout-andel", type=float,
+                        default=GROUT_ANDEL_STANDARD, metavar="ANDEL",
+                        help="minste del av vinduet som maa ha trykk eller "
+                             "flow for at prejet/grouting skal publiseres "
+                             "(%.2f). 0 slaar vakten av" % GROUT_ANDEL_STANDARD)
+    parser.add_argument("--grout-min-cm", type=float,
+                        default=GROUT_MIN_CM_STANDARD, metavar="CM",
+                        help="prejet/grouting maa ha flyttet seg minst dette "
+                             "oppover, regnet over fasene og ikke over "
+                             "endepunktene (%.0f)" % GROUT_MIN_CM_STANDARD)
     parser.add_argument("--stopp-spenn-cm", type=float, default=2.0,
                         metavar="CM",
                         help="HOVEDKRITERIET: dybden staar stille naar spennet "
