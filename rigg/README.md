@@ -118,6 +118,15 @@ dekodes på nytt:
 ]
 ```
 
+**Start/stopp-merket tåler tapte prøver.** Operatørens merke er den eneste
+kilden til når arbeidet faktisk begynte og sluttet – men loggen mister
+enkeltsamplinger (`ALOSS` gir tom celle). Før 11.12.2026 brøt hver tomme prøve
+merket: K27 24.09.2026 hadde 238 tomme prøver mellom 09:30 og 10:40, og det ene
+merket på 57 minutter ble delt i **17 biter**. Ingen bit var lang nok til å
+brukes som vindu, så groutingen falt tilbake til signalbasert kutting og havnet
+på slangetrekket 10:45–11:02 i stedet for 09:37:08–10:34:40. En tom celle arver
+nå forrige verdi, så et merke bare brytes av en ekte 0-er.
+
 Fire regler til gjelder i dekodingen:
 
 - **Logging av = ikke arbeid.** Er `START_STOPP_LOGG` null for hele vinduet, blir
