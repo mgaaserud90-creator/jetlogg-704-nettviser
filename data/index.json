@@ -1,5 +1,5 @@
 {
-  "generert": "2026-12-10T14:57:25",
+  "generert": "2026-12-11T10:04:47",
   "antall": 476,
   "hendelser": [
     {
@@ -4502,13 +4502,13 @@
       "pel": "K27",
       "metode": "grouting",
       "dato": "2026-09-24",
-      "lengde_cm": 105.3,
+      "lengde_cm": 234.3,
       "uferdig": false,
-      "dybde_fra_cm": 33.9,
-      "dybde_til_cm": -71.4,
-      "snitt_cm_min": 6.18,
+      "dybde_fra_cm": 260.1,
+      "dybde_til_cm": 31.1,
+      "snitt_cm_min": 6.62,
       "stopp": 0,
-      "varighet": "17 min"
+      "varighet": "58 min"
     },
     {
       "fil": "2026-09-24_K27_pilotboring.json",
@@ -4530,11 +4530,11 @@
       "pel": "K27",
       "metode": "prejet",
       "dato": "2026-09-24",
-      "lengde_cm": 246.9,
+      "lengde_cm": 200.2,
       "uferdig": false,
       "dybde_fra_cm": 260.1,
       "dybde_til_cm": 30.4,
-      "snitt_cm_min": 7.55,
+      "snitt_cm_min": 7.47,
       "stopp": 2,
       "varighet": "1 t 50 min"
     },

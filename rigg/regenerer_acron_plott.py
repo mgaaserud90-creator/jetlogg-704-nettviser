@@ -2262,6 +2262,14 @@ def start_stopp_vinduer(df: pd.DataFrame, pel: str | None = None,
     if STARTSTOPP_KOLONNE not in df.columns:
         return []
     verdier = pd.to_numeric(df[STARTSTOPP_KOLONNE], errors="coerce")
+    # En tapt prove (ALOSS gir tom celle) betyr ikke at operatøren slapp
+    # knappen. Uten dette blir et merke delt i biter av hver enkelt tomme
+    # prove: K27 24.09.2026 hadde 238 tomme prover mellom 09:30 og 10:40, og
+    # det ene merket paa 57 minutter ble 17 biter - ingen av dem lange nok
+    # til aa brukes som vindu. Da falt groutingen tilbake til
+    # signalbasert kutting og havnet paa slangetrekket 10:45-11:02 i stedet
+    # for 09:37:08-10:34:40. En tom celle arver derfor forrige verdi.
+    verdier = verdier.ffill()
     pae = (verdier == 1.0).to_numpy()
     if not bool(pae.any()):
         return []
