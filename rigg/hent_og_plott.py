@@ -858,9 +858,27 @@ def behandle_csv(csv: Path, arbeid: Path, logg: Logg) -> dict:
         datetime.now().strftime("%Y-%m-%d")
 
     if not hendelser:
+        # Null hendelser er ikke alltid en feil. Har operatøren ikke brukt
+        # start/stopp-knappen i denne eksporten, kan vi ikke skille arbeid fra
+        # slangetrekk - og da kan svaret «ingen hendelser» vaere riktig, selv
+        # om riggen har gaatt. Desember-eksportene 09.12 og 10.12.2026 hadde
+        # START_STOPP_LOGG = 0 paa alle rader, og da stoppet den daglige
+        # jobben med feilkode 1 hver natt uten at noe var galt.
+        #
+        # Brukte operatøren knappen derimot, og vi likevel staar med null
+        # hendelser, er det en ekte feil i dekodingen - da skal jobben feile.
+        if not data.get("start_stopp_brukt", True):
+            utfall["tom"] = utfall.get("tom", 0) + 1
+            logg.advarsel("eksporten \"%s\" har ingen hendelser, og "
+                          "start/stopp-knappen er ikke brukt (pel i loggen: "
+                          "%s) - hopper over uten aa kalle det en feil",
+                          csv.name,
+                          ", ".join(data.get("peler_i_loggen") or []) or "ingen")
+            return utfall
         utfall["feil"].append("eksporten ga null hendelser")
-        logg.feil("eksporten \"%s\" ga NULL hendelser - ingenting aa dele "
-                  "eller plotte", csv.name)
+        logg.feil("eksporten \"%s\" ga NULL hendelser selv om start/stopp-"
+                  "knappen er brukt - ingenting aa dele eller plotte",
+                  csv.name)
         return utfall
 
     # -- trinn 4: én JSON per hendelse + den kombinerte ----------------------

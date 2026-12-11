@@ -342,6 +342,16 @@ def finn(df: pd.DataFrame, args: argparse.Namespace) -> list[dict]:
     kanaler = rap.finn_kanaler(df)
     # Hoppene regnes ut én gang for hele fila - de brukes til aa dele vinduer.
     barrierer = hopp_indekser(df["dybde"].to_numpy(dtype=float), args.hopp_cm)
+    # Bruker operatøren start/stopp-knappen i det hele tatt i denne eksporten?
+    # Gjør han ikke det, er «logging av»-regelen ubrukelig: den ville kastet
+    # ALT arbeid i fila i stedet for bare slangetrekket. Desember-eksporten
+    # 10.12.2026 hadde START_STOPP_LOGG = 0 på alle 345 601 rader, og da ble
+    # både K109 og alt annet borte.
+    stopp_brukt = False
+    if rap.STARTSTOPP_KOLONNE in df.columns:
+        stopp_brukt = bool(
+            (pd.to_numeric(df[rap.STARTSTOPP_KOLONNE], errors="coerce")
+             == 1.0).any())
     droppet = {"fremdrift": 0, "grout": 0}
     ut: list[dict] = []
 
@@ -445,7 +455,7 @@ def finn(df: pd.DataFrame, args: argparse.Namespace) -> list[dict]:
             # likevel. Uten denne sjekken blir slike strekk til «hendelser»
             # paa faa sekunder (f.eks. k101 16.10. 16:18-16:20, der slangen
             # ble trukket opp med loggingen av).
-            if rap.STARTSTOPP_KOLONNE in df.columns:
+            if rap.STARTSTOPP_KOLONNE in df.columns and stopp_brukt:
                 logg_av = pd.to_numeric(
                     df[rap.STARTSTOPP_KOLONNE].iloc[i0:i1 + 1],
                     errors="coerce").fillna(1.0)
@@ -732,6 +742,17 @@ def main(argv: list[str] | None = None) -> int:
         "til": df["Tid"].iloc[-1].isoformat(timespec="seconds"),
         "antall_hendelser": len(hendelser),
         "peler": sorted({h["pel"] for h in hendelser}),
+        # Brukte operatøren start/stopp-knappen i denne eksporten? Er svaret
+        # nei, kan «null hendelser» vaere riktig selv om riggen har gaatt.
+        # Kallene bruker dette til aa skille «ingen arbeid logget» fra en feil.
+        "start_stopp_brukt": bool(
+            rap.STARTSTOPP_KOLONNE in df.columns
+            and (pd.to_numeric(df[rap.STARTSTOPP_KOLONNE],
+                               errors="coerce") == 1.0).any()),
+        "peler_i_loggen": sorted({
+            str(p).strip() for p in df[rap.PEL_KOLONNE].astype(str)
+            if str(p).strip() not in ("", "nan", "NaN", "None")
+        }) if rap.PEL_KOLONNE in df.columns else [],
         "kanaler": [{"navn": n, "etikett": e, "farge": f}
                     for n, e, f in rap.finn_kanaler(df)],
         "hendelser": hendelser,

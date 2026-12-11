@@ -169,4 +169,24 @@ ikke har mer enn 5 cm ekte bevegelse. Å skille «flere peler under samme nummer
 fra «ett langt strekk» kan ikke gjøres sikkert fra dybdekanalen alene – det må
 rettes i `pel_overstyring.json` når man kjenner tidsstemplene.
 
+## Null hendelser er ikke alltid en feil
+
+Har operatøren ikke brukt start/stopp-knappen, kan vi ikke skille arbeid fra
+slangetrekk – og da kan svaret «ingen hendelser» være riktig selv om riggen har
+gått. Desember-eksportene 09.12 og 10.12.2026 hadde `START_STOPP_LOGG = 0` på
+alle 345 601 rader, og den daglige jobben stoppet med feilkode 1 hver natt uten
+at noe var galt.
+
+Derfor skriver dekoderen to felt i JSON-en:
+
+| Felt | Betyr |
+|---|---|
+| `start_stopp_brukt` | bruker operatøren knappen i det hele tatt i denne eksporten? Er den `false`, slår «logging av = ikke arbeid» seg selv av, så arbeid ikke blir kastet bare fordi knappen ikke er trykket. |
+| `peler_i_loggen` | pelene som finnes i rådataen, uansett om de ga hendelser |
+
+`hent_og_plott.py` bruker dem: **null hendelser + `start_stopp_brukt: false` er
+en advarsel, ikke en feil** – eksporten merkes som behandlet og jobben går grønn.
+Er knappen brukt og vi likevel står med null hendelser, er det en ekte feil i
+dekodingen, og da feiler jobben som før.
+
 
